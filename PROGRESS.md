@@ -15,7 +15,8 @@
   stable package versions.
 - [x] Built and checksum-verified a 1,235,451,904-byte bootable hybrid ISO
   locally in the Debian Trixie container.
-- [ ] Run the GitHub Actions build and download its artifact.
+- [x] GitHub Actions run 51076511063 succeeded, passed all five tests, enforced
+  the 2 GB size limit, and uploaded `noorix-amd64-iso`.
 - [x] Produced `live-image-amd64.hybrid.iso` and its `.sha256` checksum.
 - [ ] Boot the ISO in a VM, verify live desktop and installer, install it, and
   confirm Noor replies after model setup.
@@ -40,6 +41,10 @@
   now confirm stable Trixie.
 - Local output: `live-image-amd64.hybrid.iso` (1,235,451,904 bytes),
   SHA-256 `9a62f3072a7c79a21df18fa0f31cee66d7cbf34cd0162c20faf96c40461af35e`.
+- GitHub Actions artifact SHA-256:
+  `d391f5db8a92bee8de744ed40f942afd65fb79abdf45c91abc5256627bf9ce57`.
+  The artifact is retained for 14 days in
+  [Actions run 51076511063](https://github.com/azeemkhan-ai/Noorix/actions/runs/51076511063).
 - The host is Ubuntu 24.04; the successful build ran inside a Debian Trixie
   container. No VM boot/install test has been performed; QEMU is not installed.
 - The first hosted Actions run skipped the build because Docker closed stdin

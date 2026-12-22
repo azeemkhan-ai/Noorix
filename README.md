@@ -68,9 +68,10 @@ The result is a hybrid ISO image intended for amd64 PCs and USB media.
    available, while chat should explain that the local model is not ready.
 
 A local build in Debian Trixie produced a 1.24 GB bootable hybrid ISO and a
-verified SHA-256 checksum. The image has not yet been boot-tested in a VM or
-installed, and the GitHub Actions build is still pending. A successful build
-does not replace VM testing or a real installation test.
+verified SHA-256 checksum. The [GitHub Actions build](https://github.com/azeemkhan-ai/Noorix/actions/runs/51076511063)
+also succeeded and uploaded the `noorix-amd64-iso` artifact. The image has not
+yet been boot-tested in a VM or installed. A successful build does not replace
+VM testing or a real installation test.
 
 ## Write to a USB drive
 
