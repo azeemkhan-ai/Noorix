@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Noor
+Comment=Local desktop assistant
+Exec=noor-assistant
+Icon=dialog-information
+Terminal=false
+Type=Application
+OnlyShowIn=XFCE;

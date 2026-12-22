@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+
+marker=/var/lib/noor/model-ready
+if [ -e "$marker" ]; then
+  exit 0
+fi
+
+if ! command -v ollama >/dev/null 2>&1; then
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' EXIT HUP INT TERM
+  if ! curl --fail --location --silent --show-error \
+      https://ollama.com/install.sh --output "$installer"; then
+    echo "Noor setup: could not download Ollama; Noor will remain available offline." >&2
+    exit 1
+  fi
+  if ! /bin/sh "$installer"; then
+    echo "Noor setup: Ollama installation failed; local desktop actions remain available." >&2
+    exit 1
+  fi
+fi
+
+mkdir -p /etc/systemd/system/ollama.service.d
+systemctl daemon-reload
+if ! systemctl enable --now ollama.service; then
+  echo "Noor setup: Ollama service did not start; local desktop actions remain available." >&2
+  exit 1
+fi
+
+attempt=0
+until curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 60 ]; then
+    echo "Noor setup: Ollama did not become ready; local desktop actions remain available." >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+if ! ollama pull qwen2.5:0.5b; then
+  echo "Noor setup: model download failed; Noor chat will be unavailable until retried." >&2
+  exit 1
+fi
+if ! ollama create noor --file /usr/share/noor/Modelfile; then
+  echo "Noor setup: custom model creation failed; Noor chat will be unavailable until retried." >&2
+  exit 1
+fi
+
+install -d -m 0755 /var/lib/noor
+touch "$marker"
+systemctl disable noor-model-setup.service

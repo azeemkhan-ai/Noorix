@@ -1,0 +1,53 @@
+name: Build Noorix ISO
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test and build in Debian Trixie
+        run: |
+          docker run --privileged --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w /work \
+            debian:trixie bash -s <<'SCRIPT'
+          set -eu
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl debootstrap dosfstools grub-efi-amd64-bin \
+            grub-pc-bin isolinux live-build mtools rsync squashfs-tools \
+            syslinux-common xorriso python3 python3-tk
+          python3 -m unittest discover -s tests -v
+          lb config
+          lb build
+          iso=live-image-amd64.hybrid.iso
+          test -s "$iso"
+          size=$(stat -c '%s' "$iso")
+          limit=$((2 * 1024 * 1024 * 1024))
+          if [ "$size" -ge "$limit" ]; then
+            echo "ISO is ${size} bytes; required size is below ${limit} bytes."
+            exit 1
+          fi
+          sha256sum "$iso" > "$iso.sha256"
+          cat "$iso.sha256"
+          SCRIPT
+      - name: Upload ISO and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: noorix-amd64-iso
+          path: |
+            live-image-amd64.hybrid.iso
+            live-image-amd64.hybrid.iso.sha256
+          if-no-files-found: error
+          retention-days: 14

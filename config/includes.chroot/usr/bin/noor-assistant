@@ -1,0 +1,222 @@
+#!/usr/bin/python3
+import json
+import os
+import platform
+import shutil
+import subprocess
+import threading
+import tkinter as tk
+import urllib.error
+import urllib.request
+from tkinter import scrolledtext
+
+
+MODEL = "noor"
+OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
+MAX_HISTORY = 12
+MAX_SEARCH_DIRS = 5000
+MAX_SEARCH_RESULTS = 25
+APPLICATIONS = {
+    "firefox": ("Firefox", "firefox-esr"),
+    "files": ("Files", "thunar"),
+    "text editor": ("Text Editor", "mousepad"),
+    "calculator": ("Calculator", "galculator"),
+}
+
+
+def find_files(query):
+    query = query.strip().casefold()
+    if not query:
+        return "Usage: /find WORDS"
+    if len(query) > 128:
+        return "Please keep the filename search to 128 characters or fewer."
+
+    home = os.path.expanduser("~")
+    matches = []
+    visited = 0
+    for root, dirs, filenames in os.walk(home, followlinks=False, onerror=lambda _error: None):
+        dirs[:] = [name for name in dirs if not name.startswith(".")]
+        visited += 1
+        for filename in filenames:
+            if query in filename.casefold():
+                matches.append(os.path.join(root, filename))
+                if len(matches) >= MAX_SEARCH_RESULTS:
+                    return "Matching files (showing the first 25):\n" + "\n".join(matches)
+        if visited >= MAX_SEARCH_DIRS:
+            break
+    if not matches:
+        suffix = " (search stopped at its safety limit)" if visited >= MAX_SEARCH_DIRS else ""
+        return "No matching files found in your home directory" + suffix + "."
+    suffix = " (search stopped at its safety limit)" if visited >= MAX_SEARCH_DIRS else ""
+    return "Matching files" + suffix + ":\n" + "\n".join(matches)
+
+
+def system_status():
+    home = os.path.expanduser("~")
+    disk = shutil.disk_usage(home)
+    memory_total = None
+    memory_available = None
+    try:
+        with open("/proc/meminfo", encoding="ascii") as info:
+            for line in info:
+                if line.startswith("MemTotal:"):
+                    memory_total = int(line.split()[1]) * 1024
+                elif line.startswith("MemAvailable:"):
+                    memory_available = int(line.split()[1]) * 1024
+    except OSError:
+        pass
+
+    uptime = None
+    try:
+        with open("/proc/uptime", encoding="ascii") as info:
+            uptime = float(info.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+
+    status = [
+        "System status",
+        f"OS: {platform.freedesktop_os_release().get('PRETTY_NAME', platform.system())}",
+        f"Host: {platform.node()}",
+        f"Home disk free: {disk.free // (1024 ** 3)} GiB of {disk.total // (1024 ** 3)} GiB",
+    ]
+    if memory_total is not None and memory_available is not None:
+        status.append(
+            f"Memory available: {memory_available // (1024 ** 2)} MiB "
+            f"of {memory_total // (1024 ** 2)} MiB"
+        )
+    if uptime is not None:
+        status.append(f"Uptime: {int(uptime // 3600)} hours")
+    return "\n".join(status)
+
+
+def open_application(name):
+    application = APPLICATIONS.get(name.strip().casefold())
+    if application is None:
+        choices = ", ".join(label for label, _command in APPLICATIONS.values())
+        return f"That app is not on Noor's allow-list. Choose: {choices}."
+    label, command = application
+    executable = shutil.which(command)
+    if executable is None:
+        return f"{label} is not installed."
+    try:
+        subprocess.Popen(
+            [executable],
+            close_fds=True,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return f"Noor could not open {label}."
+    return f"Opened {label}."
+
+
+def local_action(text):
+    if text == "/status":
+        return system_status()
+    if text.startswith("/find "):
+        return find_files(text[len("/find "):])
+    if text == "/find":
+        return "Usage: /find WORDS"
+    if text.startswith("/open "):
+        return open_application(text[len("/open "):])
+    if text == "/open":
+        return "Usage: /open Firefox, Files, Text Editor, or Calculator"
+    if text.startswith("/"):
+        return "Unknown Noor command. Use /find WORDS, /open APP, or /status."
+    return None
+
+
+def ask_model(history, text):
+    messages = history + [{"role": "user", "content": text}]
+    payload = json.dumps(
+        {"model": MODEL, "messages": messages, "stream": False}
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        OLLAMA_CHAT_URL,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.URLError:
+        return (
+            "Noor's local model is not ready. Connect to the internet and let "
+            "first-boot setup finish, then try again. Local commands such as "
+            "/status, /find, and /open still work."
+        ), None
+    except (TimeoutError, json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return "Noor could not get a response from the local model. Try again later.", None
+
+    message = result.get("message")
+    answer = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(answer, str) or not answer.strip():
+        return "Noor received an empty response from the local model.", None
+    updated = (messages + [{"role": "assistant", "content": answer}])[-MAX_HISTORY:]
+    return answer.strip(), updated
+
+
+class NoorWindow:
+    def __init__(self, root):
+        self.root = root
+        self.history = []
+        root.title("Noor")
+        root.geometry("640x480")
+
+        self.transcript = scrolledtext.ScrolledText(root, wrap=tk.WORD, state=tk.DISABLED)
+        self.transcript.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        self.entry = tk.Entry(root)
+        self.entry.pack(fill=tk.X, padx=8, pady=(0, 8))
+        self.entry.bind("<Return>", self.send)
+        self.send_button = tk.Button(root, text="Send", command=self.send)
+        self.send_button.pack(anchor=tk.E, padx=8, pady=(0, 8))
+
+        self.write("Noor", "Hello! I can help with files, supported apps, and system status.\n"
+                           "Try /find WORDS, /open APP, or /status.")
+        self.entry.focus_set()
+
+    def write(self, speaker, message):
+        self.transcript.configure(state=tk.NORMAL)
+        self.transcript.insert(tk.END, f"{speaker}: {message}\n\n")
+        self.transcript.see(tk.END)
+        self.transcript.configure(state=tk.DISABLED)
+
+    def send(self, _event=None):
+        text = self.entry.get().strip()
+        if not text:
+            return "break"
+        self.entry.delete(0, tk.END)
+        self.write("You", text)
+        self.entry.configure(state=tk.DISABLED)
+        self.send_button.configure(state=tk.DISABLED)
+        threading.Thread(target=self.process, args=(text,), daemon=True).start()
+        return "break"
+
+    def process(self, text):
+        action = local_action(text)
+        if action is not None:
+            answer = action
+        else:
+            answer, updated = ask_model(self.history, text)
+            if updated is not None:
+                self.history = updated
+        self.root.after(0, self.finish, answer)
+
+    def finish(self, answer):
+        self.write("Noor", answer)
+        self.entry.configure(state=tk.NORMAL)
+        self.send_button.configure(state=tk.NORMAL)
+        self.entry.focus_set()
+
+
+def main():
+    root = tk.Tk()
+    NoorWindow(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
