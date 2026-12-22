@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Test and build in Debian Trixie
         run: |
-          docker run --privileged --rm \
+          docker run -i --privileged --rm \
             -v "$GITHUB_WORKSPACE:/work" \
             -w /work \
             debian:trixie bash -s <<'SCRIPT'

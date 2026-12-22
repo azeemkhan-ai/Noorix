@@ -42,6 +42,8 @@
   SHA-256 `9a62f3072a7c79a21df18fa0f31cee66d7cbf34cd0162c20faf96c40461af35e`.
 - The host is Ubuntu 24.04; the successful build ran inside a Debian Trixie
   container. No VM boot/install test has been performed; QEMU is not installed.
+- The first hosted Actions run skipped the build because Docker closed stdin
+  for `bash -s`; the workflow now passes `-i` so the script is delivered.
 - Qwen2.5 0.5B is selected as an Apache-2.0, roughly 400 MB model. The stated
   runtime RAM figure is an estimate, not a measured result.
 
